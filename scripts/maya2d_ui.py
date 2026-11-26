@@ -48,6 +48,10 @@ class PolygonTools(Q.QDialog):
         title=Q.QLabel("Polygon2D  剪影建模")
         title.setObjectName("toolTitle")
         header.addWidget(title,1)
+        bear_btn=Q.QPushButton("匯入熊身範例")
+        bear_btn.setToolTip("將 654 面熊身模型匯入目前場景")
+        bear_btn.clicked.connect(lambda: self.run("bear"))
+        header.addWidget(bear_btn)
         layout.addLayout(header)
         trace=Q.QGroupBox("點陣圖描圖")
         layout.addWidget(trace)
@@ -116,6 +120,9 @@ class PolygonTools(Q.QDialog):
     def run(self,action):
         messages=[]
         try:
+            if action=="bear":
+                maya2d_shelf.import_bear()
+                messages.append("已匯入熊身範例（654 個四邊面）")
             if action in ("both","trace"):
                 src=Path(self.bitmap.text().strip())
                 if not src.is_file():

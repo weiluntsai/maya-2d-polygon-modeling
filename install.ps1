@@ -11,9 +11,7 @@ foreach ($name in 'maya2d_ui.py','maya2d_shelf.py','maya2d_wall.py','maya2d_quad
 }
 $files['sample/bear_topology_clean_2024.ma'] = 'scripts/bear_topology_clean_2024.ma'
 $files['scripts/shelf_Polygon2D.mel'] = 'prefs/shelves/shelf_Polygon2D.mel'
-foreach ($name in 'Polygon2D','Polygon2DTrace','Polygon2DBear','Polygon2DQuads') {
-    $files["icons/$name.svg"] = "prefs/icons/$name.svg"
-}
+$files['icons/Polygon2D.svg'] = 'prefs/icons/Polygon2D.svg'
 $backup = Join-Path $MayaUserDir ('Polygon2D-backups/' + [guid]::NewGuid().ToString('N'))
 foreach ($key in $files.Keys) {
     if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $key) -PathType Leaf)) {
@@ -35,6 +33,14 @@ foreach ($key in $files.Keys) {
         throw "Verification failed: $target"
     }
 }
+foreach ($name in 'Polygon2DTrace.svg','Polygon2DBear.svg','Polygon2DQuads.svg') {
+    $old = Join-Path $MayaUserDir "prefs/icons/$name"
+    if (Test-Path -LiteralPath $old -PathType Leaf) {
+        $saved = Join-Path $backup "prefs/icons/$name"
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($saved)) | Out-Null
+        [IO.File]::Move($old,$saved)
+    }
+}
 Write-Host "Polygon2D installed: $MayaUserDir"
 if (Test-Path -LiteralPath $backup) { Write-Host "Previous files: $backup" }
-Write-Host 'Open Maya 2024 and select Polygon2D > Tools.'
+Write-Host 'Open Maya 2024 and click the Polygon2D shelf icon.'
