@@ -1,4 +1,21 @@
-# Maya 2024 熊形剪影平面建模
+# Polygon2D｜Maya 2024 剪影建模
+
+在 Windows 的 Maya 2024 裡，從透明點陣圖描出 SVG，再依剪影生成平面四邊面網格。可在同一個視窗完成兩步，或直接載入已有的 SVG。
+
+**快速安裝**　完整解壓 [Windows 安裝包](dist/Polygon2D_Maya2024.zip)，關閉 Maya 並執行 `Install.cmd`。重開 Maya 後，點 **Polygon2D → Tools**。
+
+![Polygon2D 描圖與四邊面建模整合視窗](docs/Polygon2D_preview.png)
+
+| Shelf 圖示 | 功能 |
+| --- | --- |
+| ![Tools](icons/Polygon2D.svg) | **Tools** 開啟整合視窗，調整描圖與建模參數。 |
+| ![SVG](icons/Polygon2DTrace.svg) | **SVG** 選取點陣圖，將描好的 SVG 儲存到圖片旁。 |
+| ![Bear](icons/Polygon2DBear.svg) | **Bear** 將 654 面熊身匯入目前場景。 |
+| ![Quads](icons/Polygon2DQuads.svg) | **Quads** 從已有的 SVG 直接建模。 |
+
+已從 ZIP 解壓至獨立的 Maya 2024 測試設定並執行安裝器。在整合視窗用 sampleB.png 測試完整流程，自動辨識生成 114 個四邊面，一般網格生成 776 個四邊面。
+
+## 熊身範例
 
 將熊身的 SVG 封閉輪廓建成可編輯的平面四邊形網格。建議先開啟 [654 面整理版](sample/bear_topology_clean_2024.ma)，在 Maya 按 `2` 對照控制網格與平滑剪影，按 `3` 查看平滑效果。
 
@@ -44,3 +61,32 @@ Get-ChildItem -LiteralPath $output
 ## 驗證結果
 
 已在 Maya 2024 獨立模式下儲存並重新開啟場景。整理版的外輪廓與第一圈各 150 個頂點，座標及 UV 均與初版逐點相同。兩條環線皆通過 Maya edge loop 選取檢查。對初版與整理版各細分兩次後，600 個邊界取樣點的最大位置差為 0 cm。
+
+## Maya 2024 Shelf
+
+Polygon2D 分頁提供 Tools、SVG、Bear 與 Quads 四個按鈕。SVG 會從透明 PNG 的 Alpha 描圖；對不透明圖則以黑色前景、亮色背景做亮度分割。產出保留畫布大小與孔洞的封閉折線 SVG，存於圖片旁，遇到同名檔會自動編號。描圖需 OpenCV、NumPy 和 PySide2。單像素線條等無面積細節可能省略。
+
+Bear 將已驗證的 654 面熊身匯入目前場景。任意新圖的 SVG 可用 Maya 的 Create > SVG 匯入。此專案的熊形專用重建腳本使用另一種 Bézier 路徑格式，無法直接套用到新描出的折線 SVG。
+
+安裝到另一台電腦時，將 scripts/maya2d_shelf.py 和 sample/bear_topology_clean_2024.ma 放入 Maya 2024 使用者 scripts 資料夾，並從 Shelf 選單執行 Load Shelf，選取 scripts/shelf_Polygon2D.mel。
+
+### 從新 SVG 產生四邊面
+
+按 Polygon2D 分頁的 **Quads** 並選擇 SVG。工具依填色剪影取樣、保留轉折、生成兩圈可連選的輪廓環線，再用四邊形網格填入中央。輸出位於目前場景的 svgQuads 群組。可處理分離的實心部件；帶孔部件與無法穩定鋪網的狹窄交界需先拆分。網格密度隨形狀改變。安裝到其他電腦時也需複製 scripts/maya2d_quads.py 至 Maya 使用者 scripts 資料夾。
+
+## 輪廓範例與 Maya 2024 實測
+
+| 參考素材 | 結果 | 佈線特徵 | 場景與線框 |
+| --- | --- | --- | --- |
+| 城牆 parta · [PNG](sample/parta.png) · [SVG](sample/parta.svg) | 248 個四邊面，288 個頂點 | 4 個城垛各留一條中央直線，3 個凹槽的邊線往下接至牆底。 | [Maya 場景](sample/parta_wall_quads_2024.ma) · [線框](sample/parta_wall_wireframe.png) |
+| 拱形 sampleB · [PNG](sample/sampleB.png) · [SVG](sample/sampleB.svg) | 原通用配置 776 面；拱形配置 114 個四邊面，128 個頂點，減少 85.3% | 中央 9 欄 × 4 排，外沿保留支撐環線，拱頂保留短平段。 | [Maya 場景](sample/sampleB_arch_quads_2024.ma) · [線框](sample/sampleB_arch_wireframe.png) |
+
+上表為隨附場景重新開檔後的數據。Quads 可從直立城牆輪廓辨識平頂、凹槽與平底，自動計算城垛位置。已測試 2、3、4、5 個城垛，並驗證熊形仍使用一般剪影流程。平底、近似凸形的單拱頂可使用較疏的網格；輪廓偏差超過容許值時，工具會回到一般配置。安裝到另一台電腦時，請一併複製 scripts/maya2d_wall.py。
+
+## Polygon2D 整合視窗
+
+按 Tools 可從點陣圖直接產生 SVG 和四邊面，也能分步執行或選取既有 SVG。預設描圖容許誤差 0.8 px、Alpha 門檻 128；建模預設自動辨識、環線間距 1 倍、畫布寬 20 cm。安裝至其他工作站時，請一併複製 scripts/maya2d_ui.py。
+
+## Windows 安裝包
+
+解壓 [Polygon2D_Maya2024.zip](dist/Polygon2D_Maya2024.zip)，關閉 Maya，雙擊 Install.cmd，再從 Polygon2D Shelf 的第一個圖示開啟工具。安裝器會備份更新時被替換的檔案。目標 Maya 的 Python 環境需要 OpenCV、NumPy 和 PySide2。[查看整合視窗](docs/Polygon2D_preview.png)

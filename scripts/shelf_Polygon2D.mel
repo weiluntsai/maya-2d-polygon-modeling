@@ -1,0 +1,6 @@
+global proc shelf_Polygon2D () {
+    shelfButton -label "Polygon2D Tools" -annotation "Open bitmap tracing and SVG quad modeling" -image1 "Polygon2D.svg" -sourceType "python" -command "import maya2d_ui; maya2d_ui.show()";
+    shelfButton -label "PNG to SVG" -annotation "Trace a transparent bitmap or dark silhouette into a closed SVG" -image1 "Polygon2DTrace.svg" -sourceType "python" -command "import maya2d_shelf; maya2d_shelf.convert()";
+    shelfButton -label "Import Bear" -annotation "Import the approved 654-quad bear into the current scene" -image1 "Polygon2DBear.svg" -sourceType "python" -command "import maya2d_shelf; maya2d_shelf.import_bear()";
+    shelfButton -label "SVG to Quads" -annotation "Build planar quads and two contour loops from an SVG silhouette" -image1 "Polygon2DQuads.svg" -sourceType "python" -command "import maya2d_quads; maya2d_quads.choose()";
+}
