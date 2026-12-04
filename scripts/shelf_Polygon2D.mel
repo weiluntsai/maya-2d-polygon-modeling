@@ -1,3 +1,0 @@
-global proc shelf_Polygon2D () {
-    shelfButton -label "Polygon2D" -annotation "Open Polygon2D" -image1 "Polygon2D.svg" -sourceType "python" -command "import maya2d_ui; maya2d_ui.show()";
-}

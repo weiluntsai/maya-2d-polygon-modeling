@@ -1,0 +1,3 @@
+global proc shelf_Bitmpa_to_2D_Polygon () {
+    shelfButton -label "Bitmpa to 2D Polygon" -annotation "Open Bitmpa to 2D Polygon" -image1 "Polygon2D.svg" -sourceType "python" -command "import maya2d_ui; maya2d_ui.show()";
+}

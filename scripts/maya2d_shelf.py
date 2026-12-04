@@ -73,11 +73,3 @@ def next_svg(source):
         target = source.with_name(f"{source.stem}_trace{index}.svg")
         index += 1
     return target
-
-
-def import_bear():
-    from maya import cmds
-    scene = Path(__file__).with_name("bear_topology_clean_2024.ma")
-    if not scene.exists():
-        scene = Path(__file__).resolve().parents[1] / "sample" / scene.name
-    cmds.file(str(scene), i=True, type="mayaAscii", namespace="bear2D", mergeNamespacesOnClash=False)
