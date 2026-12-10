@@ -44,7 +44,7 @@ def cross(a,b):
     return a[...,0]*b[...,1]-a[...,1]*b[...,0]
 
 
-def patch(contour, band_scale=1.0):
+def patch(contour, band_scale=1.0, segments=76):
     c = cv2.approxPolyDP(contour.astype(np.float32), 0.85, True)[:,0].astype(float)
     if len(c)<3:
         raise ValueError("Part too small to mesh.")
@@ -53,13 +53,14 @@ def patch(contour, band_scale=1.0):
     c=np.vstack((c,c[0]))
     arc=np.r_[0,np.cumsum(np.linalg.norm(np.diff(c,axis=0),axis=1))]
     length=arc[-1]
-    spacing=length/76
+    spacing=length/segments
+    corner_spacing=length/76
     def sample(s):
         return np.stack([np.interp(np.asarray(s)%length,arc,col) for col in c.T],axis=-1)
     stations=np.arange(640)*length/640
     p=sample(stations)
-    left=p-sample(stations-spacing*.6)
-    right=sample(stations+spacing*.6)-p
+    left=p-sample(stations-corner_spacing*.6)
+    right=sample(stations+corner_spacing*.6)-p
     angle=np.abs(np.arctan2(cross(left,right),(left*right).sum(axis=1)))
     corners=[]
     def distance(a,b):
@@ -68,11 +69,11 @@ def patch(contour, band_scale=1.0):
         if angle[i]<0.65:
             break
         s=stations[i]
-        if all(distance(k,s)>spacing*1.2 for k in corners):
-            near=arc[:-1][distance(arc[:-1],s)<spacing*.45]
+        if all(distance(k,s)>corner_spacing*1.2 for k in corners):
+            near=arc[:-1][distance(arc[:-1],s)<corner_spacing*.45]
             if len(near):
-                a=sample(near)-sample(near-spacing*.33)
-                b=sample(near+spacing*.33)-sample(near)
+                a=sample(near)-sample(near-corner_spacing*.33)
+                b=sample(near+corner_spacing*.33)-sample(near)
                 s=near[np.argmax(abs(np.arctan2(cross(a,b),(a*b).sum(axis=1))))]
             corners.append(s)
     # Four distinct grid corners near the diagonal extremes.
@@ -83,7 +84,7 @@ def patch(contour, band_scale=1.0):
                 cuts.append(stations[i])
                 break
     cuts.sort()
-    anchors=[(k+d)%length for k in corners for d in [-spacing*.18,0,spacing*.18]]
+    anchors=[(k+d)%length for k in corners for d in [-corner_spacing*.18,0,corner_spacing*.18]]
     cuts=[min(anchors,key=lambda a:distance(a,s)) if anchors and min(distance(a,s) for a in anchors)<spacing*.3 else s for s in cuts]
     cuts.sort()
     stops=[]
@@ -109,7 +110,7 @@ def patch(contour, band_scale=1.0):
     w,h=[sum(v) for v in divisions[:2]]
     rim=[(i,0) for i in range(w)]+[(w,j) for j in range(h)]+[(i,h) for i in range(w,0,-1)]+[(0,j) for j in range(h,0,-1)]
     for factor in (1,.6,.3,.12,.05):
-        rings=[outer+bisector*spacing*d*factor*band_scale for d in (0,.14,.52,.85)]
+        rings=[outer+bisector*corner_spacing*d*factor*band_scale for d in (0,.14,.52,.85)]
         grid=np.zeros((w+1,h+1,2))
         ids=np.empty((w+1,h+1),dtype=int)
         for k,ij in enumerate(rim):
@@ -143,6 +144,20 @@ def patch(contour, band_scale=1.0):
                 if denom:
                     pts[tri]+=max(0,spacing**2*.035-cross(b-a,c-a))*grad/denom
     raise ValueError("Cannot fit a non-folding quad grid. Split this silhouette at its narrow junction.")
+
+
+def contour_patch(contour, band_scale, low_density):
+    if low_density:
+        tolerance = .01 * np.ptp(contour, axis=0).max()
+        for segments in (36, 48):
+            try:
+                points, faces, count = patch(contour, band_scale, segments)
+            except ValueError:
+                continue
+            boundary = points[:count].astype(np.float32)
+            if all(abs(cv2.pointPolygonTest(boundary, tuple(p), True)) <= tolerance for p in contour):
+                return points, faces, count
+    return patch(contour, band_scale)
 
 
 def arch_patch(contour, band_scale=1.0):
@@ -227,19 +242,209 @@ def arch_patch(contour, band_scale=1.0):
     return pts,faces[:,::-1],n
 
 
-def build(source, auto_layout=True, band_scale=1.0, canvas_cm=20.0):
+def coarse_grid(points, faces, n, target):
+    """Keep the three perimeter strips and bridge to a sparser rectangular core."""
+    core=faces[3*n:]
+    for h in range(3,n//2):
+        w=n//2-h
+        if w>=3 and w*h==len(core) and core[h,-1]==3*n+1:
+            break
+    else:
+        return None
+    choices=[]
+    for u in range(max(2,w%2+2),w+1,2):
+        for v in range(max(2,h%2+2),h+1,2):
+            if 5*u<w or 5*v<h:
+                continue
+            count=3*n+n//2+u+v+u*v
+            if count<len(faces):
+                choices.append((abs(count-target)+abs(u/w-v/h)*n,u,v))
+    if not choices:
+        return None
+    _,u,v=min(choices)
+    lattice=np.empty((w+1,h+1),int)
+    tiles=core[:,::-1].reshape(w,h,4)
+    lattice[:-1,:-1]=tiles[:,:,0]
+    lattice[1:,:-1]=tiles[:,:,1]
+    lattice[1:,1:]=tiles[:,:,2]
+    lattice[:-1,1:]=tiles[:,:,3]
+    coords=list(points[:4*n])
+    ids=np.empty((u+1,v+1),int)
+    for i,x in enumerate(np.linspace(1,w-1,u+1)):
+        for j,y in enumerate(np.linspace(1,h-1,v+1)):
+            ix,iy=int(x),int(y)
+            a,b=x-ix,y-iy
+            local=points[lattice[ix:ix+2,iy:iy+2]]
+            ids[i,j]=len(coords)
+            coords.append((1-a)*((1-b)*local[0,0]+b*local[0,1])+a*((1-b)*local[1,0]+b*local[1,1]))
+    rim=np.r_[ids[:-1,0],ids[-1,:-1],ids[:0:-1,-1],ids[0,:0:-1]]
+    coarse_faces=[]
+    start=k=0
+    for width,divs in ((w,u),(h,v),(w,u),(h,v)):
+        extra=(width-divs)//2
+        for i in range(divs):
+            step=1+2*(round((i+1)*extra/divs)-round(i*extra/divs))
+            row=[3*n+(start+j)%n for j in range(step+1)]
+            a,b=rim[k],rim[(k+1)%len(rim)]
+            if step==1:
+                coarse_faces.append([row[0],row[1],b,a])
+            elif step==3:
+                coarse_faces.extend([[row[0],row[1],row[2],a],[row[2],row[3],b,a]])
+            else:
+                coarse_faces.extend([[row[0],row[1],row[2],a],[row[2],row[3],b,a],[row[3],row[4],row[5],b]])
+            start+=step
+            k+=1
+    coarse_faces.extend([ids[i,j],ids[i+1,j],ids[i+1,j+1],ids[i,j+1]] for i in range(u) for j in range(v))
+    result=np.vstack((faces[:3*n],np.array(coarse_faces)[:,::-1]))
+    coords=np.asarray(coords)
+    links=np.unique(np.sort(np.stack((result,np.roll(result,1,axis=1)),axis=-1).reshape(-1,2),axis=1),axis=0)
+    src,dst=np.concatenate((links,links[:,::-1])).T
+    degree=np.bincount(src)
+    rest=coords.copy()
+    active=slice(3*n,None)
+    for _ in range(55):
+        sums=np.zeros_like(coords)
+        np.add.at(sums,src,coords[dst])
+        coords[active]+=.35*(sums[active]/degree[active,None]-coords[active])+.035*(rest[active]-coords[active])
+    for _ in range(90):
+        e=np.roll(coords[result],-1,axis=1)-coords[result]
+        nxt=np.roll(e,-1,axis=1)
+        gap=.12*np.linalg.norm(e,axis=2)*np.linalg.norm(nxt,axis=2)+cross(e,nxt)
+        if gap[2*n:].max()<1.e-6:
+            return coords,result
+        for f,j in np.argwhere(gap[2*n:]>1.e-6):
+            tri=result[f+2*n,[(j+t)%4 for t in range(3)]]
+            a,b,c=coords[tri]
+            delta=np.array([b-c,c-a,a-b])
+            grad=delta[:,[1,0]]*[-1,1]
+            grad[tri<3*n]=0
+            denom=(grad**2).sum()
+            if denom:
+                coords[tri]+=max(0,.125*np.linalg.norm(b-a)*np.linalg.norm(c-b)+cross(b-a,c-b))*grad/denom
+    return None
+
+
+def reduce_interior(points, faces, locked, percent, regular_grid=False):
+    """Collapse short interior quad diagonals in disjoint neighborhoods."""
+    if percent<=0:
+        return points,faces
+    points=points.copy()
+    faces=faces.copy()
+    target=max(1,round(len(faces)*(1-percent/100)))
+    if regular_grid and percent>=20:
+        coarse=coarse_grid(points,faces,locked//3,target)
+        if coarse is not None:
+            return coarse
+    while len(faces)>target:
+        incident=[set() for _ in points]
+        neighbors=[set() for _ in points]
+        for index,face in enumerate(faces):
+            for j,v in enumerate(face):
+                incident[v].add(index)
+                neighbors[v].update((face[j-1],face[(j+1)%4]))
+        # Removing the smallest cells first distributes the retained detail.
+        options=[]
+        for i,face in enumerate(faces):
+            for k in (0,1):
+                a,b=face[k],face[k+2]
+                if min(a,b)<locked or len(neighbors[a])+len(neighbors[b])>8:
+                    continue
+                if neighbors[a]&neighbors[b]!={face[k-1],face[(k+1)%4]}:
+                    continue
+                if min(len(neighbors[face[k-1]]),len(neighbors[face[(k+1)%4]]))<4:
+                    continue
+                delta=points[a]-points[b]
+                options.append((delta@delta,i,a,b))
+        removed=set()
+        touched=set()
+        for _,i,a,b in sorted(options):
+            region=incident[a]|incident[b]
+            vertices=set(faces[list(region)].ravel())
+            if vertices & touched:
+                continue
+            indices=list(region-{i})
+            local=faces[indices]
+            midpoint=(points[a]+points[b])*.5
+            polygons=points[local]
+            polygons[(local==a)|(local==b)]=midpoint
+            sides=np.roll(polygons,-1,axis=1)-polygons
+            next_sides=np.roll(sides,-1,axis=1)
+            # SVG-space faces wind clockwise. Reject folds and near-flat corners.
+            if np.any(-cross(sides,next_sides)<=.13*np.linalg.norm(sides,axis=2)*np.linalg.norm(next_sides,axis=2)):
+                continue
+            points[a]=midpoint
+            faces[indices]=np.where(local==b,a,local)
+            removed.add(i)
+            touched.update(vertices)
+            if len(faces)-len(removed)<=target:
+                break
+        if not removed:
+            break
+        faces=np.delete(faces,sorted(removed),axis=0)
+    kept,indices=np.unique(faces.ravel(),return_inverse=True)
+    return points[kept],indices.reshape(-1,4)
+
+
+def even_quads(points, faces, locked, support_faces):
+    """Fit each free quad toward a square of the mean interior area."""
+    core=faces[support_faces:]
+    if not len(core):
+        return points
+    # Use centered coordinates for stable signed areas on offset SVG islands.
+    poly=points[core]-points[core[:,0],None]
+    area=-.5*cross(poly,np.roll(poly,-1,axis=1)).sum(axis=1)
+    size=np.sqrt(area.mean())
+    square=size*np.array([[-.5,-.5],[-.5,.5],[.5,.5],[.5,-.5]])
+    result=points.copy()
+    degree=np.bincount(core.ravel(),minlength=len(result)).clip(1)
+    for _ in range(180):
+        poly=result[core]
+        center=poly.mean(axis=1,keepdims=True)
+        local=poly-center
+        cosine=(local*square).sum(axis=(1,2))
+        sine=cross(square,local).sum(axis=1)
+        norm=np.maximum(np.hypot(cosine,sine),1.e-12)
+        rotated=(cosine[:,None,None]*square+sine[:,None,None]*square[:,::-1]*[-1,1])/norm[:,None,None]
+        correction=np.zeros_like(result)
+        np.add.at(correction,core.ravel(),(center+rotated-poly).reshape(-1,2))
+        shift=.8*correction/degree[:,None]
+        shift[:locked]=0
+        # Back off locally at tight notches; every accepted face stays convex.
+        for attempt in range(16):
+            candidate=result+shift
+            edges=np.roll(candidate[core],-1,axis=1)-candidate[core]
+            bad=np.any(cross(edges,np.roll(edges,-1,axis=1))>=-1.e-8,axis=1)
+            if not np.any(bad):
+                break
+            indices=np.unique(core[bad])
+            shift[indices]*=.5 if attempt<10 else 0.
+        else:
+            break
+        result=candidate
+        if np.max(np.abs(shift))<size*.0001:
+            break
+    return result
+
+
+def build(source, auto_layout=True, band_scale=1.0, canvas_cm=20.0, reduction=0, uniform=False, low_density=False):
     from maya2d_wall import wall_layout
     wall=wall_layout(source,band_scale) if auto_layout else None
     if wall is None:
         contours,width,height=outlines(source)
         if not contours:
             raise ValueError("No usable outline.")
-        patches=[(arch_patch(c,band_scale) if auto_layout else None) or patch(c,band_scale) for c in contours]
+        patches=[(arch_patch(c,band_scale) if auto_layout else None) or contour_patch(c,band_scale,low_density) for c in contours]
     else:
         patches,width,height=wall
     group=cmds.createNode("transform",name="svgQuads#")
     try:
+        cmds.addAttr(group,longName="unreducedFaceCount",attributeType="long")
+        cmds.setAttr(group+".unreducedFaceCount",sum(len(f) for _,f,_ in patches),lock=True)
         for pts,faces,n in patches:
+            pts,faces=reduce_interior(pts,faces,(2 if wall else 3)*n,reduction,regular_grid=not wall)
+            if uniform:
+                protected=(2 if wall else 3)*n
+                pts=even_quads(pts,faces,protected,protected-n)
             transform=cmds.createNode("transform",name="quadPart#",parent=group)
             sel=om.MSelectionList()
             sel.add(transform)

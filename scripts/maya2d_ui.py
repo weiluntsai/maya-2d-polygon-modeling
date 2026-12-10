@@ -65,6 +65,20 @@ class PolygonTools(Q.QDialog):
         self.mode = Q.QComboBox()
         self.mode.addItems(["Auto-detect silhouette", "General grid"])
         mesh.addRow("Layout", self.mode)
+        self.low_density = Q.QCheckBox("Low-density contour")
+        self.low_density.setToolTip("Use fewer contour segments for general grids. Keep sharp corner supports and retry at higher detail if the contour fit exceeds 1% of part size.")
+        mesh.addRow("", self.low_density)
+        self.reduction = Q.QSpinBox()
+        self.reduction.setRange(0,90)
+        self.reduction.setSingleStep(5)
+        self.reduction.setSuffix(" %")
+        self.reduction.setToolTip("Target percentage of faces to remove. Boundary and support loops stay fixed; the actual reduction can be lower.")
+        mesh.addRow("Target face reduction", self.reduction)
+        self.uniform = Q.QCheckBox("Even quad spacing")
+        self.uniform.setChecked(True)
+        self.uniform.setStyleSheet("color:#eeeeee")
+        self.uniform.setToolTip("Even out interior face areas and edge lengths while keeping the contour and its support loops fixed.")
+        mesh.addRow("", self.uniform)
         self.band = Q.QDoubleSpinBox()
         self.band.setRange(.5, 1.5)
         self.band.setSingleStep(.1)
@@ -156,10 +170,15 @@ class PolygonTools(Q.QDialog):
                 if not src.is_file():
                     raise ValueError("Choose an SVG first.")
                 group = maya2d_quads.build(src, auto_layout=self.mode.currentIndex()==0,
-                                           band_scale=self.band.value(), canvas_cm=self.width.value())
+                                           band_scale=self.band.value(), canvas_cm=self.width.value(),
+                                           reduction=self.reduction.value(), uniform=self.uniform.isChecked(), low_density=self.low_density.isChecked())
                 shapes = cmds.listRelatives(group, allDescendents=True, type="mesh", fullPath=True)
                 total = sum(cmds.polyEvaluate(s, face=True) for s in shapes)
-                messages.append(f"Created {group} ({total} quads).")
+                if self.reduction.value():
+                    original=cmds.getAttr(group+".unreducedFaceCount")
+                    messages.append(f"Created {group}: {original} → {total} quads ({100*(1-total/original):.1f}% removed).")
+                else:
+                    messages.append(f"Created {group} ({total} quads).")
         except Exception as exc:
             messages.append(str(exc))
             cmds.warning(str(exc))

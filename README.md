@@ -84,3 +84,17 @@ Bitmpa to 2D Polygon 分頁只有一個圖示。視窗的Trace Bitmap to SVG會�
 ## Windows 安裝包
 
 解壓 [Polygon2D_Maya2024.zip](dist/Polygon2D_Maya2024.zip)，關閉 Maya，雙擊 Install.cmd，再從 Bitmpa to 2D Polygon Shelf 的Bitmpa to 2D Polygon 圖示開啟工具。安裝器會備份更新時被替換的檔案。目標 Maya 的 Python 環境需要 OpenCV、NumPy 和 PySide2。[查看整合視窗](docs/Polygon2D_preview.png)
+
+## 保形減面
+
+Quad Mesh 的 Target face reduction 指定每個部件希望減少的面數百分比，0% 保留原配置。使用同一個 SVG、相同畫布寬度與環線間距重新建模，即可保留原始剪影頂點和支撐線。一般與拱形配置優先均勻減少中央網格的行列，在內側銜接至保留的環線；其餘情況在內部合併四邊面。實際比例受保護區域與四邊面品質限制，建模後會顯示實際面數。Layer 2.svg 實測目標 60%，五個部件由 4,045 面降至 1,821 面（55.0%）。[查看同一部件減面前後](docs/layer2_reduction.png)
+
+### Even quad spacing
+
+Enable **Even quad spacing** in **Quad Mesh** to redistribute interior vertices when building from SVG or bitmap. The silhouette and its support loops stay fixed. Face reduction controls the number of quads independently. With aggressive reduction, the transition into the protected loops can still contain narrow faces.
+
+![Layer 2 flower with spacing disabled (left) and enabled (right), 863 quads in each mesh](docs/layer2_even_quads.png)
+
+### Low-density contour
+
+For planar props, use **Low-density contour** with **Even quad spacing** and start with **Target face reduction** at 60%. Check corners and curved edges at the intended viewing size. This option resamples general-grid outlines and rebuilds their support loops. It tests the distance from each raster contour point to the simplified boundary against 1% of the larger part dimension, increasing density or reverting to the standard layout as needed. Dedicated arch and wall layouts use their existing sampling. On the Layer 2 flower the standard and low-density builds at 60% produced 371 and 222 quads respectively.
