@@ -385,6 +385,28 @@ def reduce_interior(points, faces, locked, percent, regular_grid=False):
     return points[kept],indices.reshape(-1,4)
 
 
+def fit_quad_budget(points, faces, locked, target, regular_grid):
+    """Try a coarse core and direct collapses without moving protected vertices."""
+    if len(faces) <= target:
+        return points, faces
+
+    def trim(pts, quads):
+        if len(quads) <= target:
+            return pts, quads
+        percent = 100 * (1 - target / len(quads))
+        return reduce_interior(pts, quads, locked, percent)
+
+    candidates = []
+    if regular_grid:
+        coarse = coarse_grid(points, faces, locked // 3, target)
+        if coarse is not None:
+            candidates.append(trim(*coarse))
+            if len(candidates[0][1]) == target:
+                return candidates[0]
+    candidates.append(trim(points, faces))
+    return min(candidates, key=lambda mesh: abs(len(mesh[1]) - target))
+
+
 def even_quads(points, faces, locked, support_faces):
     """Fit each free quad toward a square of the mean interior area."""
     core=faces[support_faces:]
@@ -426,7 +448,9 @@ def even_quads(points, faces, locked, support_faces):
     return result
 
 
-def build(source, auto_layout=True, band_scale=1.0, canvas_cm=20.0, reduction=0, uniform=False, low_density=False):
+def build(source, auto_layout=True, band_scale=1.0, canvas_cm=20.0, reduction=0, uniform=False, low_density=False, target_quads=0):
+    if not isinstance(target_quads, int) or target_quads < 0:
+        raise ValueError("Target quads must be a non-negative integer.")
     from maya2d_wall import wall_layout
     wall=wall_layout(source,band_scale) if auto_layout else None
     if wall is None:
@@ -441,9 +465,12 @@ def build(source, auto_layout=True, band_scale=1.0, canvas_cm=20.0, reduction=0,
         cmds.addAttr(group,longName="unreducedFaceCount",attributeType="long")
         cmds.setAttr(group+".unreducedFaceCount",sum(len(f) for _,f,_ in patches),lock=True)
         for pts,faces,n in patches:
-            pts,faces=reduce_interior(pts,faces,(2 if wall else 3)*n,reduction,regular_grid=not wall)
+            protected=(2 if wall else 3)*n
+            if target_quads:
+                pts,faces=fit_quad_budget(pts,faces,protected,target_quads,not wall)
+            else:
+                pts,faces=reduce_interior(pts,faces,protected,reduction,regular_grid=not wall)
             if uniform:
-                protected=(2 if wall else 3)*n
                 pts=even_quads(pts,faces,protected,protected-n)
             transform=cmds.createNode("transform",name="quadPart#",parent=group)
             sel=om.MSelectionList()

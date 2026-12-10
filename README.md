@@ -98,3 +98,7 @@ Enable **Even quad spacing** in **Quad Mesh** to redistribute interior vertices 
 ### Low-density contour
 
 For planar props, use **Low-density contour** with **Even quad spacing** and start with **Target face reduction** at 60%. Check corners and curved edges at the intended viewing size. This option resamples general-grid outlines and rebuilds their support loops. It tests the distance from each raster contour point to the simplified boundary against 1% of the larger part dimension, increasing density or reverting to the standard layout as needed. Dedicated arch and wall layouts use their existing sampling. On the Layer 2 flower the standard and low-density builds at 60% produced 371 and 222 quads respectively.
+
+### Target quad count per part
+
+Enter **150** in **Target quads per part** to try a 150-quad reduction budget independently on each filled part. Set it to **Off** (0) to use the percentage control. Meshes already below budget keep their count. The status line lists the actual count for each part. Contour and support loop positions stay fixed relative to the same contour settings. With Low-density contour and Even quad spacing enabled, the Layer 2 flower produced 209 quads for a request of 150; another part reached 150 exactly.

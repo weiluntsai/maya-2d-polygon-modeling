@@ -74,6 +74,12 @@ class PolygonTools(Q.QDialog):
         self.reduction.setSuffix(" %")
         self.reduction.setToolTip("Target percentage of faces to remove. Boundary and support loops stay fixed; the actual reduction can be lower.")
         mesh.addRow("Target face reduction", self.reduction)
+        self.target_quads = Q.QSpinBox()
+        self.target_quads.setRange(0, 1000000)
+        self.target_quads.setSpecialValueText("Off")
+        self.target_quads.setToolTip("Reduction target for each SVG part. Protected rings can limit reduction. Off uses the percentage above.")
+        self.target_quads.valueChanged.connect(lambda value: self.reduction.setEnabled(value == 0))
+        mesh.addRow("Target quads per part", self.target_quads)
         self.uniform = Q.QCheckBox("Even quad spacing")
         self.uniform.setChecked(True)
         self.uniform.setStyleSheet("color:#eeeeee")
@@ -171,10 +177,18 @@ class PolygonTools(Q.QDialog):
                     raise ValueError("Choose an SVG first.")
                 group = maya2d_quads.build(src, auto_layout=self.mode.currentIndex()==0,
                                            band_scale=self.band.value(), canvas_cm=self.width.value(),
-                                           reduction=self.reduction.value(), uniform=self.uniform.isChecked(), low_density=self.low_density.isChecked())
+                                           reduction=self.reduction.value(), uniform=self.uniform.isChecked(), low_density=self.low_density.isChecked(),
+                                           target_quads=self.target_quads.value())
                 shapes = cmds.listRelatives(group, allDescendents=True, type="mesh", fullPath=True)
                 total = sum(cmds.polyEvaluate(s, face=True) for s in shapes)
-                if self.reduction.value():
+                if self.target_quads.value():
+                    target = self.target_quads.value()
+                    counts = [cmds.polyEvaluate(shape, face=True) for shape in shapes]
+                    details = ", ".join(f"{shape.split('|')[-2]} = {count}" for shape, count in zip(shapes, counts))
+                    messages.append(f"Target {target} quads per part. Built {total} total. {details}.")
+                    if any(count > target for count in counts):
+                        messages.append("Above target with the contour and support loops locked.")
+                elif self.reduction.value():
                     original=cmds.getAttr(group+".unreducedFaceCount")
                     messages.append(f"Created {group}: {original} → {total} quads ({100*(1-total/original):.1f}% removed).")
                 else:
