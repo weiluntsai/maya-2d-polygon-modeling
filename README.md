@@ -106,3 +106,5 @@ Enter **150** in **Target quads per part** to try a 150-quad reduction budget in
 ### Curve to Ribbon
 
 In Maya Front view (XY), draw a NURBS centerline and select its transform or shape. In **Curve to Ribbon**, enter **Line width** in centimeters and **Segments** for the entire curve, then click **Build Ribbon from Selected Curve**. For a two-turn mushroom spring, start with 48 segments. Each segment creates one quad. Open ends are flat; closed curves wrap around the seam. Draw a slight difference in Z at crossings if the strands need to overlap visibly. Each build creates a separate static mesh and keeps the source curve selected. Undo the build before trying another width to preview one result at a time.
+
+**Fit tight bends** is enabled by default. It keeps the sampled centerline and quad count, locally narrowing the ribbon at tight turns to avoid folded faces in Front view. The result message reports the narrowest width. Turn it off to require the exact line width everywhere.

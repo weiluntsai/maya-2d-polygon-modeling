@@ -6,7 +6,7 @@ from maya import cmds
 from maya.api import OpenMaya as om
 
 
-def build_selected(width_cm, segments):
+def build_selected(width_cm, segments, fit_bends=False):
     if not math.isfinite(width_cm) or width_cm <= 0 or not isinstance(segments, int) or segments < 1:
         raise ValueError("Use a positive width and at least one segment.")
     selected = cmds.ls(selection=True, objectsOnly=True, long=True) or []
@@ -48,7 +48,8 @@ def build_selected(width_cm, segments):
     if length < 1e-8:
         raise ValueError("The centerline has zero length.")
     count = segments if closed else segments + 1
-    points = []
+    centers = []
+    tangents = []
     for i in range(count):
         distance = length * i / segments
         j = min(bisect_right(distances, distance), len(params) - 1)
@@ -59,7 +60,43 @@ def build_selected(width_cm, segments):
         xy = math.hypot(tangent.x, tangent.y)
         if xy < 1e-8:
             raise ValueError("Draw the centerline in Front view (XY). A tangent points along Z.")
-        offset = om.MVector(-tangent.y, tangent.x, 0) * (0.5 * width_cm / xy)
+        centers.append(center)
+        tangents.append(om.MVector(tangent.x / xy, tangent.y / xy, 0))
+
+    half_widths = [width_cm * .5] * count
+    if fit_bends:
+        chords = []
+        for i in range(segments):
+            chord = centers[(i + 1) % count] - centers[i]
+            chord.z = 0
+            if chord.length() < 1e-8:
+                raise ValueError("Two samples coincide in Front view. Adjust the centerline or segment count.")
+            chords.append(chord)
+        for i, tangent in enumerate(tangents):
+            adjacent = []
+            if closed or i > 0:
+                adjacent.append(chords[(i - 1) % segments].normal())
+            if closed or i < segments:
+                adjacent.append(chords[i % segments].normal())
+            if any(tangent * direction <= 1e-6 for direction in adjacent):
+                direction = sum(adjacent, om.MVector())
+                if direction.length() < 1e-6:
+                    raise ValueError("The centerline doubles back at one sample. Round the turn or increase segments.")
+                tangents[i] = direction.normal()
+        # Both rails must stay ahead of the preceding cross-section and
+        # behind the following one. Each bound applies to one endpoint only.
+        for i, chord in enumerate(chords):
+            j = (i + 1) % count
+            sine = abs((tangents[i] ^ tangents[j]).z)
+            if sine > 1e-12:
+                for end, other in ((i, j), (j, i)):
+                    limit = (chord * tangents[other]) / sine
+                    if half_widths[end] >= limit:
+                        half_widths[end] = .95 * limit
+
+    points = []
+    for center, tangent, half_width in zip(centers, tangents, half_widths):
+        offset = om.MVector(-tangent.y, tangent.x, 0) * half_width
         points.extend((center + offset, center - offset))
 
     indices = []
@@ -80,6 +117,8 @@ def build_selected(width_cm, segments):
         mesh = om.MFnMesh()
         mesh.create(points, [4]*segments, indices, parent=selection.getDependNode(0))
         cmds.sets(transform, edit=True, forceElement="initialShadingGroup")
+        cmds.addAttr(transform, longName="minRibbonWidthCm", attributeType="double")
+        cmds.setAttr(transform + ".minRibbonWidthCm", 2 * min(half_widths), lock=True)
     except Exception:
         if transform:
             cmds.delete(transform)

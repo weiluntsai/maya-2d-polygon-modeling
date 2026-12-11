@@ -153,6 +153,10 @@ class PolygonTools(Q.QDialog):
         self.ribbon_segments.setValue(48)
         self.ribbon_segments.setToolTip("Total quads along the entire centerline.")
         ribbon.addRow("Segments", self.ribbon_segments)
+        self.fit_bends = Q.QCheckBox("Fit tight bends")
+        self.fit_bends.setChecked(True)
+        self.fit_bends.setToolTip("Keep the centerline and segment count. Narrow only where a quad would fold.")
+        ribbon.addRow("", self.fit_bends)
         build_ribbon = Q.QPushButton("Build Ribbon from Selected Curve")
         build_ribbon.setToolTip("Select a NURBS curve drawn in Front view (XY).")
         build_ribbon.clicked.connect(lambda: self.run("ribbon"))
@@ -213,8 +217,11 @@ class PolygonTools(Q.QDialog):
         try:
             if action == "ribbon":
                 segments = self.ribbon_segments.value()
-                ribbon = maya2d_ribbon.build_selected(self.ribbon_width.value(), segments)
+                ribbon = maya2d_ribbon.build_selected(self.ribbon_width.value(), segments, self.fit_bends.isChecked())
                 messages.append(f"Created {ribbon} ({segments} quads).")
+                minimum = cmds.getAttr(ribbon + ".minRibbonWidthCm")
+                if minimum < self.ribbon_width.value() - 1e-8:
+                    messages.append(f"Tightest bend narrowed to {minimum:.3f} cm.")
             if action in ("both", "trace"):
                 src = Path(self.bitmap.text().strip())
                 if not src.is_file():
