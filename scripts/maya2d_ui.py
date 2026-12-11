@@ -3,17 +3,48 @@ import importlib
 from pathlib import Path
 
 from PySide2 import QtWidgets as Q
-from PySide2.QtCore import Qt
+from PySide2.QtCore import Qt, QEvent
 from PySide2.QtGui import QIcon
 from maya import cmds, OpenMayaUI
 from shiboken2 import wrapInstance
 
 import maya2d_quads
+import maya2d_ribbon
 import maya2d_shelf
 import maya2d_wall
 
 TITLE = "Bitmpa to 2D Polygon"
 
+
+class PercentageSpinBox(Q.QSpinBox):
+    """Replace the previous percentage on entry; Enter only commits the value."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setKeyboardTracking(False)
+        self._select_on_release = False
+        self.lineEdit().installEventFilter(self)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.selectAll()
+        self._select_on_release = event.reason() == Qt.MouseFocusReason
+
+    def eventFilter(self, watched, event):
+        result = super().eventFilter(watched, event)
+        if watched is self.lineEdit() and event.type() == QEvent.MouseButtonRelease:
+            if self._select_on_release:
+                self.selectAll()
+                self._select_on_release = False
+                return True
+        return result
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.interpretText()
+            self.selectAll()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 class PolygonTools(Q.QDialog):
     def __init__(self, parent=None):
@@ -68,7 +99,7 @@ class PolygonTools(Q.QDialog):
         self.low_density = Q.QCheckBox("Low-density contour")
         self.low_density.setToolTip("Use fewer contour segments for general grids. Keep sharp corner supports and retry at higher detail if the contour fit exceeds 1% of part size.")
         mesh.addRow("", self.low_density)
-        self.reduction = Q.QSpinBox()
+        self.reduction = PercentageSpinBox()
         self.reduction.setRange(0,90)
         self.reduction.setSingleStep(5)
         self.reduction.setSuffix(" %")
@@ -109,6 +140,23 @@ class PolygonTools(Q.QDialog):
         both.setToolTip("Save an SVG next to the bitmap, then create its quad mesh in the current scene.")
         both.clicked.connect(lambda: self.run("both"))
         actions.addRow(both)
+        ribbon = self.section(layout, "Curve to Ribbon")
+        self.ribbon_width = Q.QDoubleSpinBox()
+        self.ribbon_width.setDecimals(3)
+        self.ribbon_width.setRange(.001, 10000)
+        self.ribbon_width.setValue(.2)
+        self.ribbon_width.setSingleStep(.05)
+        self.ribbon_width.setSuffix(" cm")
+        ribbon.addRow("Line width", self.ribbon_width)
+        self.ribbon_segments = Q.QSpinBox()
+        self.ribbon_segments.setRange(1, 10000)
+        self.ribbon_segments.setValue(48)
+        self.ribbon_segments.setToolTip("Total quads along the entire centerline.")
+        ribbon.addRow("Segments", self.ribbon_segments)
+        build_ribbon = Q.QPushButton("Build Ribbon from Selected Curve")
+        build_ribbon.setToolTip("Select a NURBS curve drawn in Front view (XY).")
+        build_ribbon.clicked.connect(lambda: self.run("ribbon"))
+        ribbon.addRow(build_ribbon)
         self.status = Q.QLabel()
         self.status.setObjectName("result")
         self.status.setWordWrap(True)
@@ -163,6 +211,10 @@ class PolygonTools(Q.QDialog):
     def run(self, action):
         messages = []
         try:
+            if action == "ribbon":
+                segments = self.ribbon_segments.value()
+                ribbon = maya2d_ribbon.build_selected(self.ribbon_width.value(), segments)
+                messages.append(f"Created {ribbon} ({segments} quads).")
             if action in ("both", "trace"):
                 src = Path(self.bitmap.text().strip())
                 if not src.is_file():
@@ -207,7 +259,7 @@ def show():
         existing.raise_()
         existing.activateWindow()
         return existing
-    for module in (maya2d_wall, maya2d_shelf, maya2d_quads):
+    for module in (maya2d_wall, maya2d_shelf, maya2d_quads, maya2d_ribbon):
         importlib.reload(module)
     dialog = PolygonTools(parent)
     dialog.show()

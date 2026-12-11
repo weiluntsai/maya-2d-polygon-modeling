@@ -6,7 +6,7 @@ if (-not $MayaUserDir) {
     $MayaUserDir = Join-Path $base '2024'
 }
 $files = [ordered]@{}
-foreach ($name in 'maya2d_ui.py','maya2d_shelf.py','maya2d_wall.py','maya2d_quads.py') {
+foreach ($name in 'maya2d_ui.py','maya2d_shelf.py','maya2d_wall.py','maya2d_quads.py','maya2d_ribbon.py') {
     $files["scripts/$name"] = "scripts/$name"
 }
 

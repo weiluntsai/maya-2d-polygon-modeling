@@ -102,3 +102,7 @@ For planar props, use **Low-density contour** with **Even quad spacing** and sta
 ### Target quad count per part
 
 Enter **150** in **Target quads per part** to try a 150-quad reduction budget independently on each filled part. Set it to **Off** (0) to use the percentage control. Meshes already below budget keep their count. The status line lists the actual count for each part. Contour and support loop positions stay fixed relative to the same contour settings. With Low-density contour and Even quad spacing enabled, the Layer 2 flower produced 209 quads for a request of 150; another part reached 150 exactly.
+
+### Curve to Ribbon
+
+In Maya Front view (XY), draw a NURBS centerline and select its transform or shape. In **Curve to Ribbon**, enter **Line width** in centimeters and **Segments** for the entire curve, then click **Build Ribbon from Selected Curve**. For a two-turn mushroom spring, start with 48 segments. Each segment creates one quad. Open ends are flat; closed curves wrap around the seam. Draw a slight difference in Z at crossings if the strands need to overlap visibly. Each build creates a separate static mesh and keeps the source curve selected. Undo the build before trying another width to preview one result at a time.
